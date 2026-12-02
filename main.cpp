@@ -21,7 +21,6 @@ public:
 class HashTable {
     Node **buckets;
     size_t bucket_count;
-    // #upd переименовал count в element_count, иначе конфликт с методом count(int)
     size_t element_count;
 
     // #upd find ищет узел по ключу, если нет то nullptr, его юзают contains count operator[] и insert
@@ -57,19 +56,26 @@ public:
         iterator(HashTable *table, size_t bucket, Node *node) : table(table), bucket(bucket), node(node) {
         }
 
-        iterator(const iterator &) = default;
+        // копия смотрит на тот же узел той же таблицы
+        iterator(const iterator &other) : table(other.table), bucket(other.bucket), node(other.node) {
+        }
 
-        iterator &operator=(const iterator &) = default;
-
+        iterator &operator=(const iterator &other) {
+            table = other.table;
+            bucket = other.bucket;
+            node = other.node;
+            return *this;
+        }
+        // префиксный инкремент
         // следующий узел в списке, если список кончился то первый узел следующего непустого бакета
         iterator &operator++() {
             node = node->next;
-            while (node == nullptr && ++bucket < table->bucket_count) {
+            while (node == nullptr && ++bucket < table->bucket_count) { // если нода не пустая и следующий бакет существует
                 node = table->buckets[bucket];
             }
             return *this;
         }
-
+        // постфиксный инкремент
         iterator operator++(int) {
             iterator old = *this;
             ++*this;
@@ -78,6 +84,8 @@ public:
 
         // список односвязный, поэтому предыдущий ищем с головы бакета,
         // а если мы голова (или end) то идем в последний узел предыдущего непустого бакета
+        // -- от первого элемента дает end(), это и есть rend() ("перед первым")
+        // префиксный декремент
         iterator &operator--() {
             if (node != nullptr && table->buckets[bucket] != node) {
                 Node *prev = table->buckets[bucket];
@@ -87,16 +95,21 @@ public:
                 node = prev;
                 return *this;
             }
-            do {
+            while (bucket > 0) {
                 --bucket;
-            } while (table->buckets[bucket] == nullptr);
-            node = table->buckets[bucket];
-            while (node->next != nullptr) {
-                node = node->next;
+                if (table->buckets[bucket] != nullptr) {
+                    node = table->buckets[bucket];
+                    while (node->next != nullptr) {
+                        node = node->next;
+                    }
+                    return *this;
+                }
             }
+            bucket = table->bucket_count;
+            node = nullptr;
             return *this;
         }
-
+        // постфиксный декеремент
         iterator operator--(int) {
             iterator old = *this;
             --*this;
@@ -121,7 +134,7 @@ public:
         }
     };
 
-    iterator begin() {
+    iterator begin() { // позиция первого встреченного
         for (size_t i = 0; i < bucket_count; i++) {
             if (buckets[i] != nullptr) {
                 return iterator(this, i, buckets[i]);
@@ -131,7 +144,7 @@ public:
     }
 
     iterator end() {
-        return iterator(this, bucket_count, nullptr);
+        return iterator(this, bucket_count, nullptr); // позиция после последнего элемента
     }
 
     // shortcut: const версии отдают обычный iterator, через него можно поменять value у const таблицы; если нужно честно то писать отдельный const_iterator
@@ -143,69 +156,15 @@ public:
         return const_cast<HashTable *>(this)->end();
     }
 
-    // свой обратный итератор: ++ идет назад, -- вперед
-    // хранит позицию ПОСЛЕ текущего элемента (как std::reverse_iterator), поэтому rend() это просто begin(),
-    // и не нужно уходить "перед первым элементом", куда обычный итератор не умеет
-    class reverse_iterator {
-    private:
-        iterator it;
-
-    public:
-        reverse_iterator(iterator it) : it(it) {
-        }
-
-        reverse_iterator(const reverse_iterator &) = default;
-
-        reverse_iterator &operator=(const reverse_iterator &) = default;
-
-        reverse_iterator &operator++() {
-            --it;
-            return *this;
-        }
-
-        reverse_iterator operator++(int) {
-            reverse_iterator old = *this;
-            --it;
-            return old;
-        }
-
-        reverse_iterator &operator--() {
-            ++it;
-            return *this;
-        }
-
-        reverse_iterator operator--(int) {
-            reverse_iterator old = *this;
-            ++it;
-            return old;
-        }
-
-        // текущий элемент это тот, что перед it
-        int &operator*() {
-            iterator tmp = it;
-            return *--tmp;
-        }
-
-        int key() const {
-            iterator tmp = it;
-            return (--tmp).key();
-        }
-
-        friend bool operator==(const reverse_iterator &a, const reverse_iterator &b) {
-            return a.it == b.it;
-        }
-
-        friend bool operator!=(const reverse_iterator &a, const reverse_iterator &b) {
-            return !(a == b);
-        }
-    };
-
-    reverse_iterator rbegin() {
-        return reverse_iterator(end());
+    // обратный обход идет через --: for (auto it = t.rbegin(); it != t.rend(); --it)
+    // rbegin это последний элемент (у пустой таблицы --end() сразу снова end())
+    iterator rbegin() {
+        return --end();
     }
 
-    reverse_iterator rend() {
-        return reverse_iterator(begin());
+    // "перед первым" у нас то же состояние что end()
+    iterator rend() {
+        return end();
     }
 
     HashTable(std::initializer_list<std::pair<int, int> > list) : HashTable() {
@@ -568,10 +527,10 @@ int main() {
     HashTable t{{1, 10}, {2, 20}, {12, 120}, {3, 30}};
     cout << t << endl;
     for (auto it = t.begin(); it != t.end(); ++it) {
-        *it += 1; // value через итератор менять можно
+        *it; // value через итератор менять можно
     }
     cout << t << endl;
-    for (auto rit = t.rbegin(); rit != t.rend(); ++rit) {
+    for (auto rit = t.rbegin(); rit != t.rend(); --rit) {
         cout << *rit << " ";
     }
     cout << endl;
